@@ -166,16 +166,48 @@
     await NotificationService.cerrarSesion().catch(() => {});
     Tiempo.salirTodo();
     await Store.logout();
-    location.reload();
+    salirRecargando();
   });
 
-  /* aviso nativo al recargar o cerrar la pestaña con cambios sin guardar
-     o con una llamada en curso */
+  /* Recargar = salir. Con la sesión abierta, recargar o cerrar la pestaña
+     siempre pide confirmación:
+     - F5 / Ctrl+R / Cmd+R: se detienen y sale la ventana propia (con
+       cambios sin guardar, la de «Guardar cambios y salir»).
+     - Botón de recargar, cerrar la pestaña: el navegador muestra su
+       ventana «¿Salir del sitio?» (su texto no se puede cambiar, y solo
+       aparece si la persona ya tocó algo en la página).
+     - Deslizar hacia abajo en el celular: bloqueado en styles.css.
+     Las recargas del propio portal (cerrar sesión, versión nueva) avisan
+     antes con window.salidaPermitida para no preguntar. */
+  const sesionAbierta = () => !$("#app").classList.contains("hidden");
+  const formSinGuardar = () => formDirty && !$("#form-wrap").classList.contains("hidden");
+
+  function salirRecargando() {
+    window.salidaPermitida = true;
+    location.reload();
+  }
+
   window.addEventListener("beforeunload", (e) => {
-    if ((formDirty && !$("#form-wrap").classList.contains("hidden")) || Llamadas.enLlamada()) {
-      e.preventDefault();
-      e.returnValue = "";
-    }
+    if (window.salidaPermitida || !sesionAbierta()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+
+  async function confirmarRecarga() {
+    if (formSinGuardar()) { guardExit(salirRecargando); return; }
+    const ok = await showConfirm("¿Seguro que quieres salir?",
+      Llamadas.enLlamada() ? "Tienes una llamada en curso: si recargas la página, se corta."
+        : "La página se volverá a cargar.", "Salir");
+    if (ok) salirRecargando();
+  }
+
+  document.addEventListener("keydown", (e) => {
+    const recarga = e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r");
+    if (!recarga || !sesionAbierta()) return;
+    e.preventDefault();
+    // si ya hay una ventana abierta, no se apila otra
+    if ($$(".modal-overlay").some((m) => !m.classList.contains("hidden"))) return;
+    confirmarRecarga();
   });
 
   /* modal propio para navegación interna con cambios sin guardar */

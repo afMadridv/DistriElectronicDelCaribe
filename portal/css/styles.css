@@ -36,6 +36,9 @@ img, svg, canvas, video, iframe { max-width: 100%; }
 /* iOS y Android no dejan alejar ni correr la página de lado si nada es
    más ancho que la pantalla; html también, porque Safari ignora el body */
 html { overflow-x: hidden; }
+/* deslizar hacia abajo no recarga la página en el celular (recargar
+   cuenta como salir: ver «Recargar = salir» en app.js) */
+html, body { overscroll-behavior-y: contain; }
 /* Safari pinta el texto de los botones con el azul del sistema */
 button { color: inherit; }
 /* Safari da a la fecha un ancho propio y se sale de su casilla */

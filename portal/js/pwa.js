@@ -139,7 +139,8 @@
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (recargarAlActivar) { recargarAlActivar = false; location.reload(); }
+      // recarga pedida por la persona («Actualizar»): no se vuelve a preguntar
+      if (recargarAlActivar) { recargarAlActivar = false; window.salidaPermitida = true; location.reload(); }
     });
     /* mensajes del Service Worker: clic en una notificación y push que
        llegó con el portal a la vista (se muestra como banner) */
