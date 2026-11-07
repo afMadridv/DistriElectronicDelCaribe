@@ -1,0 +1,26 @@
+{
+  "name": "video-portafolio-distrielectronic",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reel de portafolio del Portal DistriElectronic del Caribe, hecho por código con Remotion",
+  "scripts": {
+    "dev": "remotion studio",
+    "render:reel": "remotion render Reel out/reel-9x16.mp4",
+    "render:horizontal": "remotion render Horizontal out/horizontal-16x9.mp4",
+    "render": "npm run render:reel && npm run render:horizontal",
+    "portada": "remotion still Horizontal out/portada-16x9.png --frame=150 && remotion still Reel out/portada-9x16.png --frame=150",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.539",
+    "@remotion/google-fonts": "4.0.539",
+    "@remotion/transitions": "4.0.539",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.539"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}
