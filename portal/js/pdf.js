@@ -426,11 +426,17 @@ async function build(formatKey, record, opts = {}) {
       }
       mostrar = filasA.slice(0, n);
       sigue = filasA.slice(n).map((f) => f.r);
+      /* la tabla termina en la última actividad, sin filas vacías debajo */
+      if (sigue.length) fondo = el.topeArriba - usado;
       for (const k of [...el.abajoItems, ...el.abajoWrap]) ajuste[k] = { alFinal: true };
       const [zx, zy, zw, zh] = desborde.zona;
       pg.drawRectangle({ x: zx, y: zy, width: zw, height: zh, color: blanco });
-      const t = "Continúa en la hoja siguiente";
-      pg.drawText(t, { x: el.x1 - font.widthOfTextAtSize(t, 6.5), y: desborde.fondo - 9, size: 6.5, font, color: INK });
+      // se borran también las rayas de la plantilla que quedan bajo la tabla
+      if (fondo > zy + zh) pg.drawRectangle({ x: zx, y: zy + zh, width: zw, height: fondo - g - (zy + zh), color: blanco });
+      if (sigue.length) {
+        const t = "Continúa en la hoja siguiente";
+        pg.drawText(t, { x: el.x1 - font.widthOfTextAtSize(t, 6.5), y: fondo - 9, size: 6.5, font, color: INK });
+      }
     } else if (extra) {
       const d = extra * el.paso;
       fondo = el.fondoArriba - d;
