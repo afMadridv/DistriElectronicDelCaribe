@@ -385,6 +385,9 @@ async function build(formatKey, record, opts = {}) {
      primera fila (dy) y el tope de filas (max) de cada dato. */
   const ajuste = {};
   const el = cfg.elastica;
+  /* desborde: las actividades no caben ni creciendo (ver plantillas.js);
+     material, anotaciones y firmas se pasan al final de la continuación */
+  let desborde = null;
   if (el) {
     const lineasItems = (key) => {
       const it = (cfg.items || []).find((i) => i.key === key);
@@ -396,17 +399,32 @@ async function build(formatKey, record, opts = {}) {
     };
     const faltan = lineasItems(el.arriba) - el.filasArriba;
     const necesitaAbajo = Math.max(el.minAbajo, ...el.abajoItems.map(lineasItems), ...el.abajoWrap.map(lineasWrap));
-    const extra = faltan > 0 ? Math.max(0, Math.min(faltan, el.filasAbajo - necesitaAbajo)) : 0;
-    if (extra) {
-      const d = extra * el.paso, g = el.grosor, negro = rgb(0, 0, 0);
-      const pg = P(el.page);
+    const libres = el.filasAbajo - necesitaAbajo;     // filas que la tabla de abajo puede ceder
+    const g = el.grosor, negro = rgb(0, 0, 0);
+    const pg = P(el.page);
+    const linea = (y) => pg.drawRectangle({ x: el.x0, y, width: el.x1 + g - el.x0, height: g, color: negro });
+    const vertical = (x, abajo, arriba) => pg.drawRectangle({ x, y: abajo, width: g, height: arriba - abajo, color: negro });
+    const extra = faltan > 0 ? Math.max(0, Math.min(faltan, libres)) : 0;
+
+    if (el.desborde && faltan > libres) {
+      /* la tabla de actividades baja hasta el pie de la hoja 1 */
+      desborde = el.desborde;
+      const filas = Math.round((el.fondoArriba - desborde.fondo) / el.paso);
+      ajuste[el.arriba] = { max: el.filasArriba + filas };
+      for (const k of [...el.abajoItems, ...el.abajoWrap]) ajuste[k] = { alFinal: true };
+      const [zx, zy, zw, zh] = desborde.zona;
+      pg.drawRectangle({ x: zx, y: zy, width: zw, height: zh, color: rgb(1, 1, 1) });
+      for (let k = 1; k <= filas; k++) linea(el.fondoArriba - k * el.paso);
+      for (const x of [el.x0, ...el.colsArriba, el.x1]) vertical(x, desborde.fondo, el.fondoArriba + g);
+      const t = "Continúa en la hoja siguiente";
+      pg.drawText(t, { x: el.x1 - font.widthOfTextAtSize(t, 6.5), y: desborde.fondo - 9, size: 6.5, font, color: INK });
+    } else if (extra) {
+      const d = extra * el.paso;
       ajuste[el.arriba] = { max: el.filasArriba + extra };
       for (const k of [...el.abajoItems, ...el.abajoWrap]) ajuste[k] = { dy: -d, max: el.filasAbajo - extra };
 
       const [zx, zy, zw, zh] = el.zona;
       pg.drawRectangle({ x: zx, y: zy, width: zw, height: zh, color: rgb(1, 1, 1) });
-      const linea = (y) => pg.drawRectangle({ x: el.x0, y, width: el.x1 + g - el.x0, height: g, color: negro });
-      const vertical = (x, abajo, arriba) => pg.drawRectangle({ x, y: abajo, width: g, height: arriba - abajo, color: negro });
 
       // filas nuevas de la tabla de arriba
       for (let k = 1; k <= extra; k++) linea(el.fondoArriba - k * el.paso);
@@ -426,6 +444,7 @@ async function build(formatKey, record, opts = {}) {
   /* textos simples; join une varios campos en una misma línea y src
      permite repetir el mismo dato en otra página (p. ej. «HOJA _ DE _») */
   for (const t of cfg.text || []) {
+    if (desborde && desborde.textos.includes(t.key)) continue;   // van con las firmas, al final
     const origen = t.src || t.key;
     let val = t.date ? fmtDate(data[origen]) : data[origen];
     if (t.join) {
@@ -459,7 +478,9 @@ async function build(formatKey, record, opts = {}) {
 
   /* Lo que no cabe en la plantilla (con `continua`) no se pierde: sigue en
      hojas de continuación al final, antes de las fotos. */
-  const continuacion = [];   // { titulo, filas: [{ cant, texto }] } o { titulo, texto }
+  const continuacion = [];   // { titulo, filas: [{ cant, texto }] }, { titulo, items } o { titulo, texto }
+  // con desborde: tablas y textos que se pasan enteros al final, en ese orden
+  const alFinalItems = [], alFinalTextos = [];
   // nota pequeña bajo la tabla, alineada a su borde derecho
   const avisoSigue = (page, xDer, y) => {
     const t = "Continúa en la hoja siguiente";
@@ -471,6 +492,7 @@ async function build(formatKey, record, opts = {}) {
     const val = data[w0.key];
     if (!val) continue;
     const aj = ajuste[w0.key] || {};
+    if (aj.alFinal) { alFinalTextos.push({ titulo: w0.continua, texto: val, entero: true }); continue; }
     const w = { ...w0, y0: w0.y0 + (aj.dy || 0), maxLines: aj.max ?? w0.maxLines };
     const todas = wrapText(font, val, w.size || 8, w.maxW);
     const max = w.maxLines || 8;
@@ -489,6 +511,10 @@ async function build(formatKey, record, opts = {}) {
      idea no gasta varios números. */
   for (const it0 of cfg.items || []) {
     const aj = ajuste[it0.key] || {};
+    if (aj.alFinal) {
+      alFinalItems.push({ titulo: it0.continua, columnas: it0.columnas, items: filasItems(it0, data), entero: true });
+      continue;
+    }
     const it = { ...it0, y0: it0.y0 + (aj.dy || 0), max: aj.max ?? it0.max };
     const rows = filasItems(it, data);
     const size = it.size || 8;
@@ -506,9 +532,11 @@ async function build(formatKey, record, opts = {}) {
     }
     if (it.continua && sigue.length) {
       continuacion.push({ titulo: it.continua, columnas: it.columnas, filas: sigue });
-      avisoSigue(P(it.page), it.descX + it.descMaxW, it.y0 - it.max * it.step);
+      // con desborde el aviso ya va bajo la tabla
+      if (!(desborde && it.key === el.arriba)) avisoSigue(P(it.page), it.descX + it.descMaxW, it.y0 - it.max * it.step);
     }
   }
+  continuacion.push(...alFinalItems, ...alFinalTextos);
 
   /* marcas X — [x, y] o [x, y, ancho, alto] de la casilla.
      El valor puede venir de un select o escrito a mano, así que si no
@@ -613,6 +641,7 @@ async function build(formatKey, record, opts = {}) {
 
   /* firmas */
   for (const s of cfg.sigs || []) {
+    if (desborde && desborde.firmas.some((fz) => fz.key === s.key)) continue;   // al final
     const src = data[s.key];
     if (!src) continue;
     const img = await embedImg(doc, src);
@@ -668,9 +697,13 @@ async function build(formatKey, record, opts = {}) {
     };
 
     for (const sec of continuacion) {
-      const filas = sec.filas
+      // una tabla que pasa entera se parte en renglones al ancho de esta hoja
+      const enteras = sec.items && sec.items.flatMap((r) => wrapText(font, r.descripcion, LETRA, x1 - xm - 10)
+        .map((texto, n) => ({ cant: n === 0 ? String(r.cant ?? "") : "", texto })));
+      const filas = sec.filas || enteras
         || wrapText(font, sec.texto, LETRA, x1 - x0 - 10).map((texto) => ({ texto }));
-      encabezado(sec, true);
+      if (enteras) sec.filas = filas;      // dibuja con columnas
+      encabezado(sec, !sec.entero);   // lo que pasa entero no es «continuación»
       for (const f of filas) {
         if (y < PIE) { hoja(); encabezado(sec, true); }
         if (sec.filas) {
@@ -684,6 +717,31 @@ async function build(formatKey, record, opts = {}) {
         y -= PASO;
       }
       y -= PASO;
+    }
+
+    /* con desborde, las firmas y la hora de servicio cierran el formato:
+       dos firmas lado a lado sobre su línea, el nombre debajo y la hora */
+    if (desborde) {
+      const ALTO = 135, ANCHO = 200;
+      if (y - ALTO < PIE) hoja();
+      const base = y - 52;                       // línea de las firmas
+      const columnas = [x0, x1 - ANCHO];
+      for (const [i, fz] of desborde.firmas.entries()) {
+        const xa = columnas[i];
+        const img = data[fz.key] ? await embedImg(doc, data[fz.key]) : null;
+        if (img) {
+          const k = Math.min(40 / img.height, (ANCHO - 20) / img.width);
+          page.drawImage(img, { x: xa + (ANCHO - img.width * k) / 2, y: base + 3, width: img.width * k, height: img.height * k });
+        }
+        page.drawLine({ start: { x: xa, y: base }, end: { x: xa + ANCHO, y: base }, thickness: 0.8, color: NEGRO });
+        page.drawText(fz.rotulo, { x: xa, y: base - 12, size: 9, font: bold, color: NEGRO });
+        drawText(page, data[fz.nombre], xa, base - 25, LETRA, ANCHO);
+      }
+      const h = desborde.hora, yh = base - 62;
+      const r = h.rotulo + ":";
+      page.drawText(r, { x: x0, y: yh, size: 9, font: bold, color: NEGRO });
+      drawText(page, data[h.key], x0 + bold.widthOfTextAtSize(r, 9) + 6, yh, LETRA, ANCHO);
+      y -= ALTO;
     }
   }
 

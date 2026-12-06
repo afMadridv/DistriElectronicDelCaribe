@@ -88,6 +88,20 @@ const PLANTILLAS = {
         { t: "MATERIAL UTILIZADO", x0: 148.9, x1: 331.3, y: 421.8, size: 8.5 },
         { t: "ANOTACIONES", x0: 331.3, x1: 513.8, y: 421.8, size: 8.5 },
       ],
+      /* Si ni creciendo caben, la tabla de actividades ocupa la hoja 1
+         hasta abajo y sigue corrida en la hoja de continuación; después
+         van material, anotaciones y, al cierre, firmas y hora de servicio.
+         Así la actividad no queda partida por la tabla de material. */
+      desborde: {
+        fondo: 86.47,                       // borde de abajo de la tabla (31 filas más)
+        zona: [80.9, 66, 434, 392.4],       // se tapa material, firmas y hora de servicio
+        textos: ["nombre_funcionario", "nombre_trabajador", "hora_servicio"],
+        firmas: [
+          { key: "firma_funcionario", nombre: "nombre_funcionario", rotulo: "FIRMA DEL FUNCIONARIO" },
+          { key: "firma_trabajador", nombre: "nombre_trabajador", rotulo: "FIRMA DEL TÉCNICO" },
+        ],
+        hora: { key: "hora_servicio", rotulo: "HORA DE SERVICIO" },
+      },
     },
     sigs: [
       { key: "firma_funcionario", page: 0, cx: 160, y: 149, h: 26, maxW: 130 },
