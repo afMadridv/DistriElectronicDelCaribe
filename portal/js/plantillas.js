@@ -78,7 +78,11 @@ const PLANTILLAS = {
        líneas de 0.48 pt, filas de 12 pt). */
     elastica: {
       page: 0, paso: 12, grosor: 0.48, x0: 81.384, x1: 513.7,
-      arriba: "actividades", filasArriba: 16, fondoArriba: 458.47, colsArriba: [148.7],
+      arriba: "actividades", filasArriba: 16, topeArriba: 650.5, fondoArriba: 458.47, colsArriba: [148.7],
+      /* cada actividad es UNA fila aunque ocupe varios renglones (sin raya
+         entre ellos): fila de 12 pt + 10 pt por renglón de más + 1.5 pt de
+         aire arriba y abajo; máximo 20 actividades por hoja */
+      renglon: 10, margen: 1.5, maxFilas: 20,
       abajoItems: ["materiales"], abajoWrap: ["anotaciones"], filasAbajo: 18, minAbajo: 3,
       topeAbajo: 430.37, fondoAbajo: 202.34, colsAbajo: [148.7, 331.3],
       zona: [80.9, 201.8, 434, 256.6],
@@ -93,7 +97,7 @@ const PLANTILLAS = {
          van material, anotaciones y, al cierre, firmas y hora de servicio.
          Así la actividad no queda partida por la tabla de material. */
       desborde: {
-        fondo: 86.47,                       // borde de abajo de la tabla (31 filas más)
+        fondo: 86.47,                       // borde de abajo de la tabla en la hoja 1
         zona: [80.9, 66, 434, 392.4],       // se tapa material, firmas y hora de servicio
         textos: ["nombre_funcionario", "nombre_trabajador", "hora_servicio"],
         firmas: [

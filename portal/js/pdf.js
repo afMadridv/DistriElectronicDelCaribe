@@ -397,38 +397,47 @@ async function build(formatKey, record, opts = {}) {
       const w = (cfg.wrap || []).find((x) => x.key === key);
       return w && data[key] ? wrapText(font, data[key], w.size || 8, w.maxW).length : 0;
     };
-    const faltan = lineasItems(el.arriba) - el.filasArriba;
+    /* cada actividad es una sola fila, alta según sus renglones */
+    const itA = (cfg.items || []).find((i) => i.key === el.arriba);
+    const renglon = el.renglon || el.paso;
+    const margen = el.margen || 0;
+    const altoFila = (n) => el.paso + (n - 1) * renglon + 2 * margen;
+    const filasA = itA ? filasItems(itA, data).map((r) => ({ r, lineas: wrapText(font, r.descripcion, itA.size || 8, itA.descMaxW) })) : [];
+    const altoA = filasA.reduce((s, f) => s + altoFila(f.lineas.length), 0);
+    const faltan = Math.ceil((altoA - el.filasArriba * el.paso) / el.paso - 1e-6);   // filas de 12 pt que faltan
+    const maxF = el.maxFilas || Infinity;
     const necesitaAbajo = Math.max(el.minAbajo, ...el.abajoItems.map(lineasItems), ...el.abajoWrap.map(lineasWrap));
     const libres = el.filasAbajo - necesitaAbajo;     // filas que la tabla de abajo puede ceder
-    const g = el.grosor, negro = rgb(0, 0, 0);
+    const g = el.grosor, negro = rgb(0, 0, 0), blanco = rgb(1, 1, 1);
     const pg = P(el.page);
     const linea = (y) => pg.drawRectangle({ x: el.x0, y, width: el.x1 + g - el.x0, height: g, color: negro });
     const vertical = (x, abajo, arriba) => pg.drawRectangle({ x, y: abajo, width: g, height: arriba - abajo, color: negro });
     const extra = faltan > 0 ? Math.max(0, Math.min(faltan, libres)) : 0;
+    let fondo = el.fondoArriba, mostrar = filasA, sigue = [];
 
-    if (el.desborde && faltan > libres) {
-      /* la tabla de actividades baja hasta el pie de la hoja 1 */
+    if (el.desborde && (faltan > libres || filasA.length > maxF)) {
+      /* la tabla de actividades baja hasta el pie de la hoja 1 con las que
+         quepan (máx. maxFilas); las demás siguen en la continuación */
       desborde = el.desborde;
-      const filas = Math.round((el.fondoArriba - desborde.fondo) / el.paso);
-      ajuste[el.arriba] = { max: el.filasArriba + filas };
+      fondo = desborde.fondo;
+      let n = 0, usado = 0;
+      while (n < filasA.length && n < maxF && usado + altoFila(filasA[n].lineas.length) <= el.topeArriba - fondo) {
+        usado += altoFila(filasA[n++].lineas.length);
+      }
+      mostrar = filasA.slice(0, n);
+      sigue = filasA.slice(n).map((f) => f.r);
       for (const k of [...el.abajoItems, ...el.abajoWrap]) ajuste[k] = { alFinal: true };
       const [zx, zy, zw, zh] = desborde.zona;
-      pg.drawRectangle({ x: zx, y: zy, width: zw, height: zh, color: rgb(1, 1, 1) });
-      for (let k = 1; k <= filas; k++) linea(el.fondoArriba - k * el.paso);
-      for (const x of [el.x0, ...el.colsArriba, el.x1]) vertical(x, desborde.fondo, el.fondoArriba + g);
+      pg.drawRectangle({ x: zx, y: zy, width: zw, height: zh, color: blanco });
       const t = "Continúa en la hoja siguiente";
       pg.drawText(t, { x: el.x1 - font.widthOfTextAtSize(t, 6.5), y: desborde.fondo - 9, size: 6.5, font, color: INK });
     } else if (extra) {
       const d = extra * el.paso;
-      ajuste[el.arriba] = { max: el.filasArriba + extra };
+      fondo = el.fondoArriba - d;
       for (const k of [...el.abajoItems, ...el.abajoWrap]) ajuste[k] = { dy: -d, max: el.filasAbajo - extra };
 
       const [zx, zy, zw, zh] = el.zona;
-      pg.drawRectangle({ x: zx, y: zy, width: zw, height: zh, color: rgb(1, 1, 1) });
-
-      // filas nuevas de la tabla de arriba
-      for (let k = 1; k <= extra; k++) linea(el.fondoArriba - k * el.paso);
-      for (const x of [el.x0, ...el.colsArriba, el.x1]) vertical(x, el.fondoArriba - d, el.fondoArriba + g);
+      pg.drawRectangle({ x: zx, y: zy, width: zw, height: zh, color: blanco });
 
       // título y tabla de abajo, corridos hacia abajo; su fondo no se mueve
       const t = el.titulo;
@@ -438,6 +447,28 @@ async function build(formatKey, record, opts = {}) {
       for (let k = 0; k <= filas; k++) linea(tope - k * el.paso);
       for (const x of [el.x0, ...el.colsAbajo, el.x1]) vertical(x, el.fondoAbajo, tope + g);
       for (const r of el.encabezado) await rotulo(pg, { ...r, y: r.y - d });
+    }
+
+    /* cuerpo de la tabla trazado de nuevo: una fila por actividad (sus
+       renglones sin raya en medio) y filas vacías de 12 pt hasta el fondo.
+       Si no sobra para una fila vacía, lo poco que sobra se reparte. */
+    if (filasA.length) {
+      pg.drawRectangle({ x: el.x0 - 0.3, y: fondo, width: el.x1 + g - el.x0 + 0.6, height: el.topeArriba - fondo, color: blanco });
+      const altos = mostrar.map((f) => altoFila(f.lineas.length));
+      const resto = el.topeArriba - fondo - altos.reduce((a, b) => a + b, 0);
+      const vacias = resto >= el.paso ? Math.round(resto / el.paso) : 0;
+      const holgura = !vacias && mostrar.length ? resto / mostrar.length : 0;
+      const bajada = el.topeArriba - itA.y0 + margen; // del borde de arriba al primer renglón
+      let y = el.topeArriba;
+      const filas = mostrar.map((f, i) => {
+        const fila = { cant: f.r.cant, lineas: f.lineas, base: y - bajada - holgura / 2 };
+        y -= altos[i] + holgura;
+        linea(y);
+        return fila;
+      });
+      for (let k = 1; k <= vacias; k++) linea(y - k * (resto / vacias));
+      for (const x of [el.x0, ...el.colsArriba, el.x1]) vertical(x, fondo, el.topeArriba + g);
+      ajuste[el.arriba] = { filas, renglon, sigue };
     }
   }
 
@@ -478,7 +509,7 @@ async function build(formatKey, record, opts = {}) {
 
   /* Lo que no cabe en la plantilla (con `continua`) no se pierde: sigue en
      hojas de continuación al final, antes de las fotos. */
-  const continuacion = [];   // { titulo, filas: [{ cant, texto }] }, { titulo, items } o { titulo, texto }
+  const continuacion = [];   // { titulo, columnas, items: [{ cant, descripcion }] } o { titulo, texto }
   // con desborde: tablas y textos que se pasan enteros al final, en ese orden
   const alFinalItems = [], alFinalTextos = [];
   // nota pequeña bajo la tabla, alineada a su borde derecho
@@ -515,25 +546,38 @@ async function build(formatKey, record, opts = {}) {
       alFinalItems.push({ titulo: it0.continua, columnas: it0.columnas, items: filasItems(it0, data), entero: true });
       continue;
     }
+    const size = it0.size || 8;
+    if (aj.filas) {
+      /* tabla trazada por filas (elástica): el número va al medio de la fila */
+      for (const f of aj.filas) {
+        const yCant = f.base - (f.lineas.length - 1) * aj.renglon / 2;
+        drawText(P(it0.page), String(f.cant ?? ""), it0.cantX, yCant, size, it0.cantW || 35, false, true);
+        f.lineas.forEach((l, n) => drawText(P(it0.page), l, it0.descX, f.base - n * aj.renglon, size, it0.descMaxW));
+      }
+      if (it0.continua && aj.sigue.length) {
+        continuacion.push({ titulo: it0.continua, columnas: it0.columnas, items: aj.sigue });
+        if (!desborde) avisoSigue(P(it0.page), it0.descX + it0.descMaxW, (aj.filas.at(-1)?.base ?? it0.y0) - 12);
+      }
+      continue;
+    }
     const it = { ...it0, y0: it0.y0 + (aj.dy || 0), max: aj.max ?? it0.max };
     const rows = filasItems(it, data);
-    const size = it.size || 8;
-    const sigue = [];
+    const sigue = [];    // lo que no cupo, entero o desde el renglón donde se cortó
     let fila = 0;
     for (const r of rows) {
-      wrapText(font, r.descripcion, size, it.descMaxW).forEach((linea, n) => {
-        const cant = n === 0 ? String(r.cant ?? "") : "";
-        if (fila >= it.max) { sigue.push({ cant, texto: linea }); return; }
+      const lineas = wrapText(font, r.descripcion, size, it.descMaxW);
+      const caben = Math.max(0, it.max - fila);
+      lineas.slice(0, caben).forEach((linea, n) => {
         const y = it.y0 - fila * it.step;
-        drawText(P(it.page), cant, it.cantX, y, size, it.cantW || 35, false, true);
+        drawText(P(it.page), n === 0 ? String(r.cant ?? "") : "", it.cantX, y, size, it.cantW || 35, false, true);
         drawText(P(it.page), linea, it.descX, y, size, it.descMaxW);
         fila++;
       });
+      if (lineas.length > caben) sigue.push({ cant: caben ? "" : r.cant, descripcion: lineas.slice(caben).join(" ") });
     }
     if (it.continua && sigue.length) {
-      continuacion.push({ titulo: it.continua, columnas: it.columnas, filas: sigue });
-      // con desborde el aviso ya va bajo la tabla
-      if (!(desborde && it.key === el.arriba)) avisoSigue(P(it.page), it.descX + it.descMaxW, it.y0 - it.max * it.step);
+      continuacion.push({ titulo: it.continua, columnas: it.columnas, items: sigue });
+      avisoSigue(P(it.page), it.descX + it.descMaxW, it.y0 - it.max * it.step);
     }
   }
   continuacion.push(...alFinalItems, ...alFinalTextos);
@@ -679,16 +723,21 @@ async function build(formatKey, record, opts = {}) {
       page.drawLine({ start: { x: MX, y: H - 100 }, end: { x: x1, y: H - 100 }, thickness: 1.5, color: rgb(1, 0.77, 0) });
       y = H - 122;
     };
+    /* y = primer renglón de la fila; la celda va de y + 10 hacia abajo */
+    const RENGLON = 11, MAX_FILAS = (cfg.elastica && cfg.elastica.maxFilas) || Infinity;
+    const altoC = (n) => PASO + 1 + (n - 1) * RENGLON;     // +1: aire bajo el último renglón
     const celda = (xa, xb, alto, relleno) => page.drawRectangle({
       x: xa, y: y - alto + PASO - 4, width: xb - xa, height: alto,
       borderColor: NEGRO, borderWidth: 0.6, ...(relleno ? { color: rgb(0.93, 0.93, 0.93) } : {}),
     });
+    let enHoja = 0, fresca = true;    // filas de la sección en esta hoja; ¿aún sin filas?
     const encabezado = (sec, sigueDe) => {
       if (!page || y - PASO * 3 < PIE) hoja();
       const t = sec.titulo + (sigueDe ? " (continuación)" : "");
       page.drawText(t, { x: x0, y, size: 11, font: bold, color: NEGRO });
       y -= PASO + 6;
-      if (!sec.filas) return;
+      enHoja = 0; fresca = true;
+      if (!sec.items) return;
       const [cItem, cDesc] = sec.columnas || ["ITEM", "DESCRIPCIÓN"];
       celda(x0, xm, PASO, true); celda(xm, x1, PASO, true);
       page.drawText(cItem, { x: x0 + (xm - x0 - bold.widthOfTextAtSize(cItem, 8)) / 2, y, size: 8, font: bold, color: NEGRO });
@@ -697,24 +746,34 @@ async function build(formatKey, record, opts = {}) {
     };
 
     for (const sec of continuacion) {
-      // una tabla que pasa entera se parte en renglones al ancho de esta hoja
-      const enteras = sec.items && sec.items.flatMap((r) => wrapText(font, r.descripcion, LETRA, x1 - xm - 10)
-        .map((texto, n) => ({ cant: n === 0 ? String(r.cant ?? "") : "", texto })));
-      const filas = sec.filas || enteras
-        || wrapText(font, sec.texto, LETRA, x1 - x0 - 10).map((texto) => ({ texto }));
-      if (enteras) sec.filas = filas;      // dibuja con columnas
+      /* cada ítem (o cada párrafo del texto) es UNA fila con sus renglones
+         adentro; se parte al ancho de esta hoja */
+      const conCol = !!sec.items;
+      const ancho = conCol ? x1 - xm - 10 : x1 - x0 - 10;
+      const filas = conCol
+        ? sec.items.map((r) => ({ cant: String(r.cant ?? ""), lineas: wrapText(font, r.descripcion, LETRA, ancho) }))
+        : String(sec.texto).split("\n").filter((p) => p.trim()).map((p) => ({ lineas: wrapText(font, p, LETRA, ancho) }));
       encabezado(sec, !sec.entero);   // lo que pasa entero no es «continuación»
       for (const f of filas) {
-        if (y < PIE) { hoja(); encabezado(sec, true); }
-        if (sec.filas) {
-          celda(x0, xm, PASO); celda(xm, x1, PASO);
-          drawText(page, f.cant, x0, y, LETRA, xm - x0, false, true);
-          drawText(page, f.texto, xm + 5, y, LETRA, x1 - xm - 10);
-        } else {
-          celda(x0, x1, PASO);
-          drawText(page, f.texto, x0 + 5, y, LETRA, x1 - x0 - 10);
+        let { cant, lineas } = f;
+        while (lineas.length) {
+          const caben = Math.floor((y + 10 - PIE - PASO) / RENGLON) + 1;   // renglones que caben en esta hoja
+          if ((conCol && enHoja >= MAX_FILAS) || (lineas.length > caben && !fresca) || caben < 1) {
+            hoja(); encabezado(sec, true); continue;
+          }
+          const toma = lineas.slice(0, caben);             // solo una fila más alta que la hoja se parte
+          const alto = altoC(toma.length);
+          if (conCol) {
+            celda(x0, xm, alto); celda(xm, x1, alto);
+            drawText(page, cant, x0, y - (toma.length - 1) * RENGLON / 2, LETRA, xm - x0, false, true);
+            toma.forEach((l, n) => drawText(page, l, xm + 5, y - n * RENGLON, LETRA, ancho));
+          } else {
+            celda(x0, x1, alto);
+            toma.forEach((l, n) => drawText(page, l, x0 + 5, y - n * RENGLON, LETRA, ancho));
+          }
+          y -= alto; enHoja++; fresca = false;
+          lineas = lineas.slice(toma.length); cant = "";
         }
-        y -= PASO;
       }
       y -= PASO;
     }
